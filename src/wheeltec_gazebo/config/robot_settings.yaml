@@ -1,0 +1,22 @@
+# =====================================================================
+#  Simulation settings - read by wheeltec_gazebo.launch.py at start-up
+# =====================================================================
+# Edit, save, then start the simulation again. No rebuild needed
+# (the workspace is built with --symlink-install).
+# Any value can also be overridden for one run, e.g.:
+#   ros2 launch wheeltec_gazebo wheeltec_gazebo.launch.py enable_arm:=true
+
+# ---- robot arm ------------------------------------------------------
+# false: arm parked - held in its zero pose by its controller; no MoveIt,
+#        no wrist camera. Lighter, best for SLAM / Nav2.
+# true : arm usable - MoveIt (move_group) and the wrist camera are brought
+#        up together with the robot.
+enable_arm: false
+
+# Only used when enable_arm is true:
+start_moveit: true     # also start move_group (same as: ros2 launch rm_bringup s300_pro_real_robot.launch.py)
+moveit_rviz: false     # also open the MoveIt RViz arm GUI
+arm_camera: true       # simulate the wrist Gemini camera (/camera_arm/...)
+
+# ---- simulator ------------------------------------------------------
+gui: true              # false = no Gazebo window (faster; watch the robot in RViz)

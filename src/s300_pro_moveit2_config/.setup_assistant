@@ -1,0 +1,16 @@
+moveit_setup_assistant_config:
+  urdf:
+    package: rm_description
+    relative_path: urdf/s300_pro.xacro
+  srdf:
+    relative_path: config/s300_pro_description.srdf
+  package_settings:
+    author_name: wheeltec
+    author_email: wheeltec@todo.todo
+    generated_timestamp: 1700000000
+  control_xacro:
+    command:
+      - position
+    state:
+      - position
+      - velocity

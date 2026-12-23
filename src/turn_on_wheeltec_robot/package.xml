@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>turn_on_wheeltec_robot</name>
+  <version>0.0.1</version>
+  <description>
+    SIMULATION version of turn_on_wheeltec_robot. Same launch file names and the same
+    EKF / IMU configs as the robot, but the STM32 serial driver and static TFs are
+    replaced by Gazebo (see wheeltec_gazebo).
+  </description>
+  <maintainer email="sim@todo.todo">sim</maintainer>
+  <license>TODO</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>robot_localization</exec_depend>
+  <exec_depend>imu_filter_madgwick</exec_depend>
+  <exec_depend>double_lidar_fusion</exec_depend>
+  <exec_depend>wheeltec_gazebo</exec_depend>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

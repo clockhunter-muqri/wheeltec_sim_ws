@@ -1,0 +1,42 @@
+<?xml version="1.0"?>
+<!--
+  ros2_control for the ECO65 arm in Gazebo.
+  Same joints / interfaces as s300_pro_moveit2_config/config/s300_pro_description.ros2_control.xacro,
+  but with the Gazebo hardware plugin instead of mock_components.
+  The controller is called rm_group_controller, exactly like on the real robot
+  (rm_control serves /rm_group_controller/follow_joint_trajectory there), so MoveIt
+  and arm_demo work unchanged.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="arm_joint_ros2_control" params="name">
+    <joint name="${name}">
+      <command_interface name="position"/>
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="s300_pro_ros2_control">
+    <ros2_control name="GazeboSystem" type="system">
+      <hardware>
+        <plugin>gazebo_ros2_control/GazeboSystem</plugin>
+      </hardware>
+      <xacro:arm_joint_ros2_control name="joint1"/>
+      <xacro:arm_joint_ros2_control name="joint2"/>
+      <xacro:arm_joint_ros2_control name="joint3"/>
+      <xacro:arm_joint_ros2_control name="joint4"/>
+      <xacro:arm_joint_ros2_control name="joint5"/>
+      <xacro:arm_joint_ros2_control name="joint6"/>
+    </ros2_control>
+
+    <gazebo>
+      <plugin filename="libgazebo_ros2_control.so" name="gazebo_ros2_control">
+        <robot_param>robot_description</robot_param>
+        <robot_param_node>robot_state_publisher</robot_param_node>
+        <parameters>$(find wheeltec_gazebo)/config/s300_pro_controllers.yaml</parameters>
+      </plugin>
+    </gazebo>
+  </xacro:macro>
+</robot>

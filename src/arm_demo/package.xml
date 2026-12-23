@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>arm_demo</name>
+  <version>0.0.0</version>
+  <description>Wheeltec arm MoveIt demos (copied from the robot; launch files set use_sim_time for simulation)</description>
+  <maintainer email="wheeltec@todo.todo">wheeltec</maintainer>
+  <license>TODO</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_components</depend>
+  <depend>moveit_ros_planning_interface</depend>
+  <depend>moveit_common</depend>
+  <depend>tl_expected</depend>
+  <exec_depend>rm_bringup</exec_depend>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

@@ -1,0 +1,324 @@
+<?xml version="1.0"?>
+<!--
+  S300 Pro + ECO65 arm  -  GAZEBO CLASSIC model
+  ===============================================
+  Kinematics, masses and inertias are copied 1:1 from rm_description/urdf/s300_pro.xacro
+  (the file the real robot loads). Changes for simulation only:
+    * base_footprint root + fixed joint  (replaces the static TF in turn_on_wheeltec_robot.launch.py)
+    * sensor frames laser/laser1/laser2/camera_link/gyro_link as fixed joints
+      (replace the static TFs in robot_mode_description.launch.py)
+    * wrist camera frame camera_arm_link (pose from the hand-eye TF in s300_pro_real_robot.launch.py)
+    * chassis collision = simple box instead of the 10 MB STL (keeps physics fast and stable)
+    * joint damping added so the arm does not oscillate
+    * Gazebo sensors, base motion plugin and ros2_control (included at the bottom)
+-->
+<robot name="s300_pro_description" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- enable_arm:=false -> arm parked: held in its zero pose by rm_group_controller,
+       no MoveIt, no wrist camera (like the real robot with ENABLE_ARM=false).
+       enable_arm:=true  -> arm usable through MoveIt / sliders, wrist camera on.
+       The arm joints stay movable in both cases: making them fixed crashes Gazebo
+       Classic (gzserver segfault when the arm is merged into the body). -->
+  <xacro:arg name="enable_arm" default="true"/>
+  <xacro:arg name="arm_camera" default="true"/>
+  <xacro:property name="arm_on" value="${'$(arg enable_arm)'.lower() == 'true'}"/>
+  <xacro:property name="arm_cam_on" value="${arm_on and '$(arg arm_camera)'.lower() == 'true'}"/>
+  <xacro:property name="PI" value="3.14159265359"/>
+
+  <!-- base -->
+  <link name="base_footprint"/>
+
+  <joint name="base_footprint_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <!-- same numbers as the static TF in turn_on_wheeltec_robot.launch.py (s300_pro) -->
+    <origin xyz="0.173573593143821 0 0.208299999999995" rpy="0 0 0"/>
+  </joint>
+
+  <link name="base_link">
+    <inertial>
+      <origin rpy="0 0 0" xyz="-0.192856532847889 -0.000779223121247243 -0.0352128486253738"/>
+      <mass value="9.27649213717021"/>
+      <inertia ixx="0.154677850986805" ixy="0.00198322811349735" ixz="-0.00161660168998753"
+               iyy="0.178090983483789" iyz="-1.46480246544889E-06" izz="0.307967170589108"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="package://rm_description/meshes/rm_eco65_arm/s300_pro_base_link.STL"/>
+      </geometry>
+      <material name="s300_blue">
+        <color rgba="0.741176470588235 0.901960784313726 0.956862745098039 1"/>
+      </material>
+    </visual>
+    <!-- Simplified chassis collision. Footprint 0.74 x 0.60 m (= Nav2 footprint),
+         from 0.04 m (ground clearance) up to 0.12 m, well BELOW the lidar plane (0.19 m):
+         the corner lidars scan across the top of the robot, and with only a 2 cm gap
+         they hit the chassis whenever it rocks slightly (false obstacles that follow
+         the robot). The detailed visual mesh is unchanged. -->
+    <collision name="chassis_box">
+      <origin xyz="-0.173573593143821 0 ${0.08 - 0.2083}" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.74 0.60 0.08"/>
+      </geometry>
+    </collision>
+    <!-- two frictionless caster balls (front / back). Radius 0.037 at centre height 0.04:
+         they stay 3 mm above the floor, so the robot's weight sits on the drive wheels
+         (otherwise the wheels get no grip and spin in place) and only tips onto a caster. -->
+    <collision name="caster_front">
+      <origin xyz="${0.28 - 0.173573593143821} 0 ${0.04 - 0.2083}" rpy="0 0 0"/>
+      <geometry><sphere radius="0.037"/></geometry>
+    </collision>
+    <collision name="caster_back">
+      <origin xyz="${-0.28 - 0.173573593143821} 0 ${0.04 - 0.2083}" rpy="0 0 0"/>
+      <geometry><sphere radius="0.037"/></geometry>
+    </collision>
+  </link>
+
+  <!-- drive wheels (simulation only).
+       The real S300 Pro is a differential-drive base (DiffDrive in nav_param_s300_pro.yaml).
+       Two invisible wheels at the chassis centre are driven by gazebo_ros_diff_drive, so
+       only the wheels push the robot and the arm simply rides along.
+       Wheel size and track are approximate: the chassis mesh already shows the real wheels. -->
+  <xacro:property name="wheel_r" value="0.08"/>
+  <xacro:property name="wheel_w" value="0.04"/>
+  <xacro:property name="wheel_track" value="0.50"/>
+
+  <xacro:macro name="drive_wheel" params="side y">
+    <link name="${side}_wheel_link">
+      <inertial>
+        <mass value="1.0"/>
+        <origin xyz="0 0 0"/>
+        <inertia ixx="${(3*wheel_r*wheel_r + wheel_w*wheel_w)/12}" ixy="0" ixz="0"
+                 iyy="${(3*wheel_r*wheel_r + wheel_w*wheel_w)/12}" iyz="0"
+                 izz="${wheel_r*wheel_r/2}"/>
+      </inertial>
+      <collision>
+        <geometry><cylinder radius="${wheel_r}" length="${wheel_w}"/></geometry>
+      </collision>
+    </link>
+    <joint name="${side}_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${side}_wheel_link"/>
+      <!-- wheel centre in base_footprint: (0, y, wheel_r) -->
+      <origin xyz="-0.173573593143821 ${y} ${wheel_r - 0.2083}" rpy="${-PI/2} 0 0"/>
+      <axis xyz="0 0 1"/>
+      <dynamics damping="0.01" friction="0.0"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:drive_wheel side="left"  y="${wheel_track/2}"/>
+  <xacro:drive_wheel side="right" y="${-wheel_track/2}"/>
+
+  <!-- ECO65 arm (kinematics unchanged) -->
+  <link name="Link1">
+    <inertial>
+      <origin rpy="0 0 0" xyz="-0.022858 -2.0784E-06 -0.013658"/>
+      <mass value="0.74247"/>
+      <inertia ixx="0.00081398" ixy="-1.9024E-05" ixz="0.00022746" iyy="0.001848" iyz="2.0444E-06" izz="0.0015286"/>
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry><mesh filename="package://rm_description/meshes/rm_eco65_arm/Link1.STL"/></geometry>
+      <material name="arm_white"><color rgba="1 1 0.9451 1"/></material>
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry><mesh filename="package://rm_description/meshes/rm_eco65_arm/Link1.STL"/></geometry>
+    </collision>
+  </link>
+  <joint name="joint1" type="revolute">
+    <origin rpy="0 0 -3.14" xyz="0 0 0.1625"/>
+    <parent link="base_link"/>
+    <child link="Link1"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="100" lower="-1.57" upper="1.57" velocity="1.0"/>
+    <dynamics damping="0.5" friction="0.0"/>
+  </joint>
+
+  <link name="Link2">
+    <inertial>
+      <origin rpy="0 0 0" xyz="-1.6049E-06 0.10336 0.067332"/>
+      <mass value="1.3502"/>
+      <inertia ixx="0.012821" ixy="-7.2979E-08" ixz="1.1499E-08" iyy="0.0011237" iyz="-0.00033755" izz="0.012933"/>
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry><mesh filename="package://rm_description/meshes/rm_eco65_arm/Link2.STL"/></geometry>
+      <material name="arm_white"><color rgba="1 1 0.9451 1"/></material>
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry><mesh filename="package://rm_description/meshes/rm_eco65_arm/Link2.STL"/></geometry>
+    </collision>
+  </link>
+  <joint name="joint2" type="revolute">
+    <origin rpy="1.5708 0 0" xyz="-0.086 0 0"/>
+    <parent link="Link1"/>
+    <child link="Link2"/>
+    <axis xyz="0 0 -1"/>
+    <limit effort="100" lower="-1.57" upper="1.57" velocity="1.0"/>
+    <dynamics damping="0.5" friction="0.0"/>
+  </joint>
+
+  <link name="Link3">
+    <inertial>
+      <origin rpy="0 0 0" xyz="0.10374 7.0495E-07 0.018599"/>
+      <mass value="1.0422"/>
+      <inertia ixx="0.00084115" ixy="-2.2514E-08" ixz="-0.00068613" iyy="0.0094046" iyz="-3.3287E-09" izz="0.0092482"/>
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry><mesh filename="package://rm_description/meshes/rm_eco65_arm/Link3.STL"/></geometry>
+      <material name="arm_white"><color rgba="1 1 0.9451 1"/></material>
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry><mesh filename="package://rm_description/meshes/rm_eco65_arm/Link3.STL"/></geometry>
+    </collision>
+  </link>
+  <joint name="joint3" type="revolute">
+    <origin rpy="3.1416 0 1.5708" xyz="0 0.26 0"/>
+    <parent link="Link2"/>
+    <child link="Link3"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="100" lower="-2.6" upper="2.5" velocity="1.0"/>
+    <dynamics damping="0.5" friction="0.0"/>
+  </joint>
+
+  <link name="Link4">
+    <inertial>
+      <origin rpy="0 0 0" xyz="-0.0069819 -0.016328 0.0067416"/>
+      <mass value="0.27383"/>
+      <inertia ixx="0.00024751" ixy="-5.6849E-09" ixz="5.4838E-10" iyy="0.00017648" iyz="-2.8552E-05" izz="0.00019295"/>
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry><mesh filename="package://rm_description/meshes/rm_eco65_arm/Link4.STL"/></geometry>
+      <material name="arm_white"><color rgba="1 1 0.9451 1"/></material>
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry><mesh filename="package://rm_description/meshes/rm_eco65_arm/Link4.STL"/></geometry>
+    </collision>
+  </link>
+  <joint name="joint4" type="revolute">
+    <origin rpy="0 0 1.5708" xyz="0.24 0 -0.05888"/>
+    <parent link="Link3"/>
+    <child link="Link4"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="100" lower="-2.2" upper="2.2" velocity="1.0"/>
+    <dynamics damping="0.2" friction="0.0"/>
+  </joint>
+
+  <link name="Link5">
+    <inertial>
+      <origin rpy="0 0 0" xyz="-0.00040425 0.0066328 -0.012475"/>
+      <mass value="0.27794"/>
+      <inertia ixx="0.00024751" ixy="-5.6849E-09" ixz="5.4838E-10" iyy="0.00017648" iyz="-2.8552E-05" izz="0.00019295"/>
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry><mesh filename="package://rm_description/meshes/rm_eco65_arm/Link5.STL"/></geometry>
+      <material name="arm_dark"><color rgba="0.29804 0.28627 0.28235 1"/></material>
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry><mesh filename="package://rm_description/meshes/rm_eco65_arm/Link5.STL"/></geometry>
+    </collision>
+  </link>
+  <joint name="joint5" type="revolute">
+    <origin rpy="1.5708 0 0" xyz="0.00040486 -0.10983 0"/>
+    <parent link="Link4"/>
+    <child link="Link5"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="100" lower="-2.2" upper="2.2" velocity="1.0"/>
+    <dynamics damping="0.2" friction="0.0"/>
+  </joint>
+
+  <link name="Link6">
+    <inertial>
+      <origin rpy="0 0 0" xyz="0.00095587 -0.0013555 -0.010297"/>
+      <mass value="0.033025"/>
+      <inertia ixx="1.2968E-05" ixy="-7.8692E-07" ixz="8.451E-08" iyy="1.1583E-05" iyz="-1.2002E-07" izz="2.0405E-05"/>
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry><mesh filename="package://rm_description/meshes/rm_eco65_arm/Link6.STL"/></geometry>
+      <material name="arm_white"><color rgba="1 1 0.9451 1"/></material>
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry><mesh filename="package://rm_description/meshes/rm_eco65_arm/Link6.STL"/></geometry>
+    </collision>
+  </link>
+  <joint name="joint6" type="revolute">
+    <origin rpy="-1.5708 0 0" xyz="0 0.0795 0"/>
+    <parent link="Link5"/>
+    <child link="Link6"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="100" lower="-1.57" upper="1.57" velocity="1.0"/>
+    <dynamics damping="0.1" friction="0.0"/>
+  </joint>
+
+  <link name="gripper"/>
+  <joint name="gripper-link6" type="fixed">
+    <parent link="Link6"/>
+    <child link="gripper"/>
+    <origin rpy="3.14 0 -1.57" xyz="0 0 0.185"/>
+  </joint>
+
+  <link name="grasp_point"/>
+  <joint name="gripper-grasp_point" type="fixed">
+    <parent link="gripper"/>
+    <child link="grasp_point"/>
+    <origin xyz="0 0 0.02" rpy="0 0 0"/>
+  </joint>
+
+  <!-- sensor frames -->
+  <!-- tiny inertia so Gazebo keeps the sensors attached when it merges fixed links -->
+  <xacro:macro name="sensor_frame" params="name parent xyz rpy">
+    <link name="${name}">
+      <inertial>
+        <mass value="0.001"/>
+        <origin xyz="0 0 0"/>
+        <inertia ixx="1e-7" ixy="0" ixz="0" iyy="1e-7" iyz="0" izz="1e-7"/>
+      </inertial>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${name}"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- values copied from robot_mode_description.launch.py (s300_pro) -->
+  <xacro:sensor_frame name="laser"     parent="base_footprint" xyz="0.0 0.0 0.19"     rpy="0 0 0"/>
+  <xacro:sensor_frame name="laser1"    parent="base_footprint" xyz="0.3 0.235 0.19"   rpy="0 0 0.785"/>
+  <xacro:sensor_frame name="laser2"    parent="base_footprint" xyz="-0.3 -0.235 0.19" rpy="0 0 -2.355"/>
+  <xacro:sensor_frame name="gyro_link" parent="base_footprint" xyz="0 0 0"            rpy="0 0 0"/>
+
+  <!-- chassis Gemini camera (camera_link, same pose as robot_mode_description.launch.py) -->
+  <xacro:sensor_frame name="camera_link"                parent="base_footprint"     xyz="0.27 0 0.23" rpy="0 0 0"/>
+  <xacro:sensor_frame name="camera_color_frame"         parent="camera_link"        xyz="0 0 0" rpy="0 0 0"/>
+  <xacro:sensor_frame name="camera_color_optical_frame" parent="camera_color_frame" xyz="0 0 0" rpy="${-PI/2} 0 ${-PI/2}"/>
+  <xacro:sensor_frame name="camera_depth_frame"         parent="camera_link"        xyz="0 0 0" rpy="0 0 0"/>
+  <xacro:sensor_frame name="camera_depth_optical_frame" parent="camera_depth_frame" xyz="0 0 0" rpy="${-PI/2} 0 ${-PI/2}"/>
+
+  <!-- wrist Gemini camera. Pose = hand-eye calibration from s300_pro_real_robot.launch.py
+       (gripper -> camera, quaternion -0.012008 0.688375 -0.013051 0.725138 converted to rpy).
+       Named camera_arm_* (like gemini_arm.launch.xml) so it does not clash with the chassis camera_link. -->
+  <xacro:if value="${arm_cam_on}">
+    <xacro:sensor_frame name="camera_arm_link"                parent="gripper"
+                        xyz="0.113598 0.016488 0.177898" rpy="-0.59756 1.50787 -0.59903"/>
+    <xacro:sensor_frame name="camera_arm_color_frame"         parent="camera_arm_link"        xyz="0 0 0" rpy="0 0 0"/>
+    <xacro:sensor_frame name="camera_arm_color_optical_frame" parent="camera_arm_color_frame" xyz="0 0 0" rpy="${-PI/2} 0 ${-PI/2}"/>
+  </xacro:if>
+
+  <!-- Gazebo plugins + ros2_control -->
+  <xacro:include filename="$(find wheeltec_gazebo)/urdf/s300_pro.gazebo.xacro"/>
+  <xacro:include filename="$(find wheeltec_gazebo)/urdf/s300_pro.ros2_control.xacro"/>
+  <xacro:s300_pro_gazebo arm_camera="${arm_cam_on}" wheel_r="${wheel_r}" wheel_track="${wheel_track}"/>
+  <xacro:s300_pro_ros2_control/>
+
+</robot>

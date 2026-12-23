@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>rm_bringup</name>
+  <version>0.0.1</version>
+  <description>SIMULATION version of rm_bringup: same command, the arm hardware is Gazebo.</description>
+  <maintainer email="sim@todo.todo">sim</maintainer>
+  <license>TODO</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>s300_pro_moveit2_config</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

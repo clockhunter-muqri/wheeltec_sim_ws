@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>wheeltec_nav2</name>
+  <version>0.0.1</version>
+  <description>SIMULATION version of wheeltec_nav2: same nav_param_*.yaml as the robot, use_sim_time on, map of the Gazebo room.</description>
+  <maintainer email="sim@todo.todo">sim</maintainer>
+  <license>TODO</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>nav2_bringup</exec_depend>
+  <exec_depend>nav2_mppi_controller</exec_depend>
+  <exec_depend>nav2_map_server</exec_depend>
+  <exec_depend>turn_on_wheeltec_robot</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

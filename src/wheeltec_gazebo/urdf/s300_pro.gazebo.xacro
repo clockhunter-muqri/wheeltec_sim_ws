@@ -1,0 +1,198 @@
+<?xml version="1.0"?>
+<!--
+  Gazebo Classic plugins that replace the S300 Pro hardware drivers.
+
+  Real robot driver                 ->  Simulation plugin                 Topic (same as real)
+  wheeltec_robot_node (STM32)       ->  gazebo_ros_planar_move            /cmd_vel in, /odom out
+  wheeltec_robot_node IMU           ->  gazebo_ros_imu_sensor             /imu/data_raw
+  lslidar_driver (2x LS M10_P)      ->  2x gazebo_ros_ray_sensor (CPU)    /scan1, /scan2
+  astra_camera gemini_car           ->  gazebo_ros_camera (depth)         /camera/color/..., /camera/depth/...
+  astra_camera gemini_arm           ->  gazebo_ros_camera (depth)         /camera_arm/color/..., /camera_arm/depth/...
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- lidar (LS M10_P) -->
+  <!-- 0.0037714 rad increment, 0.05-20 m: same as the slam_toolbox / lslidar params on the robot -->
+  <xacro:macro name="ls_m10p_lidar" params="frame topic">
+    <gazebo reference="${frame}">
+      <sensor type="ray" name="${frame}_sensor">
+        <always_on>true</always_on>
+        <visualize>false</visualize>
+        <update_rate>10</update_rate>
+        <ray>
+          <scan>
+            <horizontal>
+              <samples>1666</samples>
+              <resolution>1</resolution>
+              <min_angle>-3.14159</min_angle>
+              <max_angle>3.13782</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>0.05</min>
+            <max>20.0</max>
+            <resolution>0.01</resolution>
+          </range>
+          <noise>
+            <type>gaussian</type>
+            <mean>0.0</mean>
+            <stddev>0.01</stddev>
+          </noise>
+        </ray>
+        <plugin name="${frame}_driver" filename="libgazebo_ros_ray_sensor.so">
+          <ros>
+            <remapping>~/out:=${topic}</remapping>
+          </ros>
+          <output_type>sensor_msgs/LaserScan</output_type>
+          <frame_name>${frame}</frame_name>
+        </plugin>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+
+  <!-- Orbbec Gemini (RGB-D) -->
+  <!-- One depth sensor gives colour + depth + point cloud. Topics are remapped to the
+       astra_camera names: <ns>/color/image_raw, <ns>/depth/image_raw, <ns>/depth/points -->
+  <xacro:macro name="gemini_camera" params="link ns optical_frame rate">
+    <gazebo reference="${link}">
+      <sensor type="depth" name="${ns}_sensor">
+        <always_on>true</always_on>
+        <visualize>false</visualize>
+        <update_rate>${rate}</update_rate>
+        <camera name="${ns}">
+          <horizontal_fov>1.2</horizontal_fov>
+          <image>
+            <width>640</width>
+            <height>480</height>
+            <format>R8G8B8</format>
+          </image>
+          <clip>
+            <near>0.1</near>
+            <far>10.0</far>
+          </clip>
+          <noise>
+            <type>gaussian</type>
+            <mean>0.0</mean>
+            <stddev>0.007</stddev>
+          </noise>
+        </camera>
+        <plugin name="${ns}_driver" filename="libgazebo_ros_camera.so">
+          <ros>
+            <namespace>${ns}</namespace>
+            <remapping>color/depth/image_raw:=depth/image_raw</remapping>
+            <remapping>color/depth/camera_info:=depth/camera_info</remapping>
+            <remapping>color/points:=depth/points</remapping>
+          </ros>
+          <camera_name>color</camera_name>
+          <frame_name>${optical_frame}</frame_name>
+          <hack_baseline>0.0</hack_baseline>
+          <min_depth>0.15</min_depth>
+          <max_depth>10.0</max_depth>
+        </plugin>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:macro name="s300_pro_gazebo" params="arm_camera wheel_r wheel_track">
+
+    <!-- == chassis motion (replaces the STM32 driver) ==
+         Differential drive on the two wheel joints: /cmd_vel in, /odom out.
+         (planar_move was used before, but it pushes EVERY link, including the arm links,
+          which made the arm float and not turn with the chassis.)
+         publish_odom_tf=false: on the real robot the EKF (wheeltec_ekf.launch.py)
+         publishes odom_combined -> base_footprint, so the sim does the same. -->
+    <gazebo>
+      <plugin name="wheeltec_base_controller" filename="libgazebo_ros_diff_drive.so">
+        <ros>
+          <remapping>cmd_vel:=cmd_vel</remapping>
+          <remapping>odom:=odom</remapping>
+        </ros>
+        <update_rate>50</update_rate>
+        <left_joint>left_wheel_joint</left_joint>
+        <right_joint>right_wheel_joint</right_joint>
+        <wheel_separation>${wheel_track}</wheel_separation>
+        <wheel_diameter>${2*wheel_r}</wheel_diameter>
+        <max_wheel_torque>40</max_wheel_torque>
+        <max_wheel_acceleration>3.0</max_wheel_acceleration>
+        <publish_odom>true</publish_odom>
+        <publish_odom_tf>false</publish_odom_tf>
+        <publish_wheel_tf>false</publish_wheel_tf>
+        <odometry_frame>odom_combined</odometry_frame>
+        <robot_base_frame>base_footprint</robot_base_frame>
+        <!-- 1 = odometry from Gazebo's true pose (no wheel slip drift) -->
+        <odometry_source>1</odometry_source>
+      </plugin>
+    </gazebo>
+
+    <!-- wheel joint states for robot_state_publisher (wheel TF in RViz) -->
+    <gazebo>
+      <plugin name="wheel_joint_states" filename="libgazebo_ros_joint_state_publisher.so">
+        <ros>
+          <remapping>~/out:=joint_states</remapping>
+        </ros>
+        <update_rate>30</update_rate>
+        <joint_name>left_wheel_joint</joint_name>
+        <joint_name>right_wheel_joint</joint_name>
+      </plugin>
+    </gazebo>
+
+    <!-- chassis + caster balls: slippery, so only the wheels give traction -->
+    <gazebo reference="base_link">
+      <mu1>0.0</mu1>
+      <mu2>0.0</mu2>
+      <kp>1000000.0</kp>
+      <kd>100.0</kd>
+    </gazebo>
+    <!-- wheels: grippy -->
+    <gazebo reference="left_wheel_link">
+      <mu1>1.0</mu1><mu2>1.0</mu2><kp>1000000.0</kp><kd>100.0</kd><minDepth>0.001</minDepth>
+    </gazebo>
+    <gazebo reference="right_wheel_link">
+      <mu1>1.0</mu1><mu2>1.0</mu2><kp>1000000.0</kp><kd>100.0</kd><minDepth>0.001</minDepth>
+    </gazebo>
+
+    <!-- IMU -->
+    <gazebo reference="gyro_link">
+      <sensor name="wheeltec_imu" type="imu">
+        <always_on>true</always_on>
+        <update_rate>100</update_rate>
+        <imu>
+          <angular_velocity>
+            <x><noise type="gaussian"><mean>0.0</mean><stddev>0.0002</stddev></noise></x>
+            <y><noise type="gaussian"><mean>0.0</mean><stddev>0.0002</stddev></noise></y>
+            <z><noise type="gaussian"><mean>0.0</mean><stddev>0.0002</stddev></noise></z>
+          </angular_velocity>
+          <linear_acceleration>
+            <x><noise type="gaussian"><mean>0.0</mean><stddev>0.017</stddev></noise></x>
+            <y><noise type="gaussian"><mean>0.0</mean><stddev>0.017</stddev></noise></y>
+            <z><noise type="gaussian"><mean>0.0</mean><stddev>0.017</stddev></noise></z>
+          </linear_acceleration>
+        </imu>
+        <plugin name="wheeltec_imu_driver" filename="libgazebo_ros_imu_sensor.so">
+          <ros>
+            <remapping>~/out:=imu/data_raw</remapping>
+          </ros>
+          <initial_orientation_as_reference>false</initial_orientation_as_reference>
+          <frame_name>gyro_link</frame_name>
+        </plugin>
+      </sensor>
+    </gazebo>
+
+    <!-- 2x lidar -->
+    <xacro:ls_m10p_lidar frame="laser1" topic="/scan1"/>
+    <xacro:ls_m10p_lidar frame="laser2" topic="/scan2"/>
+
+    <!-- cameras -->
+    <xacro:gemini_camera link="camera_link" ns="camera"
+                         optical_frame="camera_color_optical_frame" rate="15"/>
+
+    <xacro:if value="${arm_camera}">
+      <xacro:gemini_camera link="camera_arm_link" ns="camera_arm"
+                           optical_frame="camera_arm_color_optical_frame" rate="10"/>
+    </xacro:if>
+
+    <!-- arm colours in Gazebo -->
+    <gazebo reference="Link5"><material>Gazebo/DarkGrey</material></gazebo>
+
+  </xacro:macro>
+</robot>
